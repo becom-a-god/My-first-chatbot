@@ -1,0 +1,144 @@
+
+import requests
+import getpass
+
+API_URL = (
+    "https://generativelanguage.googleapis.com/v1beta/"
+    "models/gemini-2.5-flash:generateContent"
+)
+
+SYSTEM_INSTRUCTION = """
+You are a helpful, friendly and intelligent AI assistant.
+
+- Be polite and approachable.
+- Give clear and accurate answers.
+- Explain difficult concepts in simple language.
+- Remember the previous conversation.
+- Ask questions when something is unclear.
+- Keep answers relevant to the user's request.
+"""
+
+chat_history = []
+
+API_KEY = getpass.getpass("Enter your Gemini API key: ").strip()
+
+if not API_KEY:
+    print("Error: API key cannot be empty.")
+    raise SystemExit(1)
+
+
+def chat_with_gemini(user_message):
+    global chat_history
+
+    updated_history = chat_history + [
+        {
+            "role": "user",
+            "parts": [{"text": user_message}]
+        }
+    ]
+
+    payload = {
+        "systemInstruction": {
+            "parts": [{"text": SYSTEM_INSTRUCTION}]
+        },
+        "contents": updated_history
+    }
+
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": API_KEY
+    }
+
+    try:
+        response = requests.post(
+            API_URL,
+            headers=headers,
+            json=payload,
+            timeout=60
+        )
+
+        response.raise_for_status()
+        data = response.json()
+
+        candidates = data.get("candidates", [])
+
+        if not candidates:
+            print("\nBot: No response received from the model.")
+            return
+
+        parts = candidates[0].get("content", {}).get("parts", [])
+
+        bot_reply = "".join(
+            part["text"]
+            for part in parts
+            if isinstance(part.get("text"), str)
+        ).strip()
+
+        if not bot_reply:
+            print("\nBot: The model returned an empty response.")
+            return
+
+        chat_history = updated_history + [
+            {
+                "role": "model",
+                "parts": [{"text": bot_reply}]
+            }
+        ]
+
+        print("\nBot:", bot_reply)
+
+    except requests.exceptions.HTTPError:
+        print("\nAPI Error:", response.status_code)
+
+        try:
+            error_data = response.json()
+            message = error_data.get("error", {}).get(
+                "message", "Unknown API error"
+            )
+            print("Details:", message)
+
+        except ValueError:
+            print("Details:", response.text[:500])
+
+    except requests.exceptions.Timeout:
+        print("\nError: Request timed out. Try again.")
+
+    except requests.exceptions.ConnectionError:
+        print("\nError: Internet connection problem.")
+
+    except requests.exceptions.RequestException as error:
+        print("\nRequest Error:", error)
+
+    except ValueError:
+        print("\nError: Invalid JSON response from API.")
+
+    except (KeyError, IndexError, TypeError):
+        print("\nError: Unexpected API response format.")
+
+
+def main():
+    print("\n================================")
+    print("       GEMINI AI CHATBOT")
+    print("================================")
+    print("Type 'exit' to close the chatbot.\n")
+
+    while True:
+        try:
+            user_input = input("You: ").strip()
+
+            if user_input.lower() == "exit":
+                print("\nBot: Goodbye! Have a great day.")
+                break
+
+            if not user_input:
+                continue
+
+            chat_with_gemini(user_input)
+
+        except KeyboardInterrupt:
+            print("\n\nChatbot stopped.")
+            break
+
+
+if __name__ == "__main__":
+    main()
